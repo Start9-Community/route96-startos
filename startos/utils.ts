@@ -17,7 +17,8 @@ http {
     listen ${apiPort};
     listen [::]:${apiPort};
     location = /setup {
-      return 403;
+      default_type text/plain;
+      return 403 "Setup is managed by StartOS. Use the actions of the route96 service there; uploading works without this page.";
     }
     location / {
       proxy_pass http://127.0.0.1:${route96Port};
@@ -59,7 +60,7 @@ export const mariadbDaemons = async (
     effects,
     { imageId: 'mariadb' },
     sdk.Mounts.of().mountVolume({
-      volumeId: 'mysql',
+      volume: sdk.volumes.mysql,
       subpath: null,
       mountpoint: MARIADB_DATADIR,
       readonly: false,

@@ -11,6 +11,7 @@ export const manifest = setupManifest({
   donationUrl: null,
   description: { short, long },
   volumes: ['main', 'mysql', 'startos'],
+  sharedVolumes: true,
   images: {
     route96: {
       source: {

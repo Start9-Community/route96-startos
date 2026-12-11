@@ -8,6 +8,8 @@ const shape = z.looseObject({
   max_upload_bytes: z.number(),
   public_url: z.string(),
   whitelist: z.array(z.string()),
+  cold_storage_dir: z.string().optional(),
+  cold_storage_min_downloads: z.number().optional(),
 })
 
 export const configYaml = FileHelper.yaml(

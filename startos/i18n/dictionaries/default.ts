@@ -27,6 +27,24 @@ const dict = {
   'Public URL': 26,
   'Set Public URL': 28,
   'Choose which address route96 puts into blob URLs it hands to Nostr clients. Pick your public (StartTunnel) domain so other people can load your media.': 29,
+
+  // Shared volume storage
+  'Shared volume': 30,
+  'A shared volume appears here once you grant route96 read and write access to it in StartOS.': 31,
+  'Off: keep all media on this server': 32,
+  'Off: leave the moved media on the volume': 33,
+  'Shared Volume Storage': 34,
+  'Let route96 move older media to a shared volume, such as an attached drive. Files older than 7 days with fewer than 50 downloads move there by themselves, and move back if they become popular. Turning this off moves everything back first, which needs enough free space on this server.': 35,
+  "Media on a shared volume is not part of route96's backup: include the shared volume in your StartOS backups as well. While the volume is unavailable, the media on it cannot be loaded. If you leave the moved media on the volume when turning this off, links to it stop working.": 36,
+  'Grant route96 read and write access to the current shared volume again so its media can be moved back, or choose to leave the media on the volume.': 37,
+  'Grant route96 read and write access to a shared volume first, then choose it here.': 38,
+  'Turn off the current shared volume first and wait until its media has moved back, then choose another one.': 39,
+  'Moved media is offline: no access to the shared volume': 40,
+  'Moved media is offline: ${name} is read-only': 41,
+  'Moved media is offline: ${name} is not available': 42,
+  'Moved media is offline: ${name} is not writable': 43,
+  'Older media is kept on ${name}': 44,
+  'Moving back from ${name}: ${count} files left': 45,
 } as const
 
 /**

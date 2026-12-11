@@ -49,7 +49,7 @@ export const serverSettings = sdk.Action.withInput(
     const s = await storeJson.read().once()
     return {
       maxUploadMib: s?.maxUploadMib ?? DEFAULT_MAX_UPLOAD_MIB,
-      customPublicUrl: s?.customPublicUrl ?? null,
+      customPublicUrl: s?.customPublicUrl || null,
     }
   },
   async ({ effects, input }) => {

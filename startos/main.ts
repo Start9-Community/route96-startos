@@ -1,4 +1,10 @@
 import { writeFile } from 'node:fs/promises'
+import {
+  COLD_DIR,
+  coldStorageHealth,
+  openColdStorage,
+  resetColdConfigCommand,
+} from './coldStorage'
 import { configYaml } from './fileModels/config.yaml'
 import { storeJson } from './fileModels/store.json'
 import { i18n } from './i18n'
@@ -36,29 +42,18 @@ export const main = sdk.setupMain(async ({ effects }) => {
   const whitelist = toHexPubkeys(store.whitelist)
   const maxUploadBytes = Math.round(store.maxUploadMib * MIB)
 
-  await configYaml.write(effects, {
-    // Loopback only. A bridge listener bypasses the proxy's `/setup` block.
-    listen: `127.0.0.1:${route96Port}`,
-    database: `mysql://root:${store.dbPassword}@127.0.0.1:3306/${DB_NAME}`,
-    storage_dir: STORAGE_DIR,
-    max_upload_bytes: maxUploadBytes,
-    public_url: publicUrl,
-    // Never omit this key: an absent whitelist means "anyone may upload".
-    whitelist: whitelist.length ? whitelist : [NOBODY_SENTINEL],
-  })
-
   const route96Sub = sdk.SubContainer.of(
     effects,
     { imageId: 'route96' },
     sdk.Mounts.of()
       .mountVolume({
-        volumeId: 'main',
+        volume: sdk.volumes.main,
         subpath: null,
         mountpoint: STORAGE_DIR,
         readonly: false,
       })
       .mountVolume({
-        volumeId: 'startos',
+        volume: sdk.volumes.startos,
         subpath: null,
         mountpoint: CONFIG_DIR,
         readonly: true,
@@ -74,18 +69,48 @@ export const main = sdk.setupMain(async ({ effects }) => {
     { imageId: 'route96' },
     sdk.Mounts.of()
       .mountVolume({
-        volumeId: 'main',
+        volume: sdk.volumes.main,
         subpath: null,
         mountpoint: STORAGE_DIR,
         readonly: false,
       })
       .mountVolume({
-        volumeId: 'startos',
+        volume: sdk.volumes.startos,
         subpath: null,
         mountpoint: CONFIG_DIR,
         readonly: false,
       }),
     'route96-perms',
+  )
+
+  const cold = await openColdStorage(
+    effects,
+    store.coldStorage,
+    permsSub,
+    route96Sub,
+  )
+
+  await configYaml.write(effects, {
+    // Loopback only. A bridge listener bypasses the proxy's `/setup` block.
+    listen: `127.0.0.1:${route96Port}`,
+    database: `mysql://root:${store.dbPassword}@127.0.0.1:3306/${DB_NAME}`,
+    storage_dir: STORAGE_DIR,
+    max_upload_bytes: maxUploadBytes,
+    public_url: publicUrl,
+    // Never omit this key: an absent whitelist means "anyone may upload".
+    whitelist: whitelist.length ? whitelist : [NOBODY_SENTINEL],
+    ...(cold.kind === 'ready' ? { cold_storage_dir: COLD_DIR } : {}),
+    // Zero downloads needed: route96 moves every blob back to storage_dir.
+    ...(cold.kind === 'ready' && cold.returning
+      ? { cold_storage_min_downloads: 0 }
+      : {}),
+  })
+
+  const dbClientSub = sdk.SubContainer.of(
+    effects,
+    { imageId: 'mariadb' },
+    sdk.Mounts.of(),
+    'route96-db-client',
   )
 
   const proxySub = sdk.SubContainer.of(
@@ -112,6 +137,14 @@ export const main = sdk.setupMain(async ({ effects }) => {
       },
       requires: [],
     })
+    .addOneshot('route96-config-reset', {
+      subcontainer: dbClientSub,
+      exec: {
+        command: resetColdConfigCommand,
+        env: { MYSQL_PWD: store.dbPassword },
+      },
+      requires: ['mariadb'],
+    })
     .addDaemon('route96', {
       subcontainer: route96Sub,
       exec: {
@@ -123,7 +156,7 @@ export const main = sdk.setupMain(async ({ effects }) => {
         gracePeriod: 60_000,
         fn: () => checkBlossomApi(effects, route96Port),
       },
-      requires: ['mariadb', 'route96-perms'],
+      requires: ['mariadb', 'route96-perms', 'route96-config-reset'],
     })
     .addDaemon('proxy', {
       subcontainer: proxySub,
@@ -135,4 +168,24 @@ export const main = sdk.setupMain(async ({ effects }) => {
       },
       requires: ['route96'],
     })
+    .addHealthCheck('shared-volume', () =>
+      cold.kind === 'off'
+        ? null
+        : {
+            ready: {
+              display: i18n('Shared Volume Storage'),
+              gracePeriod: 0,
+              trigger: sdk.trigger.cooldownTrigger(10_000),
+              fn: () =>
+                coldStorageHealth(
+                  effects,
+                  cold,
+                  route96Sub,
+                  dbClientSub,
+                  store.dbPassword,
+                ),
+            },
+            requires: ['route96'],
+          },
+    )
 })

@@ -43,7 +43,10 @@ export const setWhitelist = sdk.Action.withInput(
   },
   inputSpec,
   async ({ effects }) => ({
-    pubkeys: (await storeJson.read((s) => s.whitelist).once()) ?? [],
+    // SDK 5: List.text rejects empty items, so never prefill one
+    pubkeys: ((await storeJson.read((s) => s.whitelist).once()) ?? []).filter(
+      (k) => k.trim() !== '',
+    ),
   }),
   async ({ effects, input }) => {
     const cleaned = input.pubkeys.map((p) => p.trim()).filter(Boolean)

@@ -1,10 +1,15 @@
 import { T } from '@start9labs/start-sdk'
-import { storeJson } from './fileModels/store.json'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
+import { ColdStorageSelection, storeJson } from './fileModels/store.json'
 import { i18n } from './i18n'
 import { sdk } from './sdk'
 import { DB_NAME, ROUTE96_UID, STORAGE_DIR } from './utils'
 
 type SubContainer = ReturnType<typeof sdk.SubContainer.of>
+
+const exec = promisify(execFile)
+const mountCommandOptions = { timeout: 30_000 }
 
 // On the subcontainer's own filesystem, never inside a package volume: a
 // directory left there would silently take writes while the volume is offline.
@@ -15,7 +20,48 @@ export const COLD_DIR = `${VOLUME_MOUNT}/route96`
 export type ColdStorage =
   | { kind: 'off' }
   | { kind: 'unavailable'; message: string }
-  | { kind: 'ready'; name: string; returning: boolean }
+  | { kind: 'ready'; name: string; selection: ColdStorageSelection }
+
+// Blob serving and folder preparation must not follow shared-volume symlinks.
+async function confineMount(sub: SubContainer): Promise<boolean> {
+  const mountpoint = await sub.subpath(VOLUME_MOUNT)
+  try {
+    await exec(
+      'mount',
+      [
+        '--internal-only',
+        '-o',
+        'remount,bind,nosymfollow=recursive',
+        '--target',
+        mountpoint,
+      ],
+      mountCommandOptions,
+    )
+    const { stdout } = await exec(
+      'findmnt',
+      [
+        '--uniq',
+        '--submounts',
+        '--noheadings',
+        '--raw',
+        '--output',
+        'VFS-OPTIONS',
+        '--mountpoint',
+        mountpoint,
+      ],
+      mountCommandOptions,
+    )
+    const confined = stdout
+      .trim()
+      .split('\n')
+      .every((line) => line.split(',').includes('nosymfollow'))
+    if (!confined) throw new Error(`Expected nosymfollow at ${mountpoint}`)
+    return true
+  } catch (error) {
+    console.error('route96: could not confine the cold storage mount', error)
+    return false
+  }
+}
 
 /**
  * Mount the chosen shared volume into every given subcontainer and prepare our
@@ -25,7 +71,7 @@ export type ColdStorage =
  */
 export async function openColdStorage(
   effects: T.Effects,
-  selection: { volumeId: string; returning: boolean } | null,
+  selection: ColdStorageSelection | null,
   rootSub: SubContainer,
   route96Sub: SubContainer,
 ): Promise<ColdStorage> {
@@ -54,7 +100,7 @@ export async function openColdStorage(
       mountpoint: VOLUME_MOUNT,
       readonly: false,
     })
-    if (mount.kind === 'unavailable') {
+    if (mount.kind === 'unavailable' || !(await confineMount(sub))) {
       return {
         kind: 'unavailable',
         message: i18n('Moved media is offline: ${name} is not available', {
@@ -64,8 +110,7 @@ export async function openColdStorage(
     }
   }
 
-  // A network share cannot change owners and is writable by everyone, so only
-  // the write test as route96's own uid decides.
+  // CIFS can deny chown on a writable directory.
   const prepared = await rootSub.exec(
     [
       'sh',
@@ -74,17 +119,21 @@ export async function openColdStorage(
     ],
     { user: 'root' },
   )
-  const writable =
-    prepared.exitCode === 0 &&
-    (
-      await route96Sub.exec(['test', '-w', COLD_DIR], {
-        user: `${ROUTE96_UID}:${ROUTE96_UID}`,
-      })
-    ).exitCode === 0
-  if (!writable) {
-    console.error(
-      `route96: cannot write to ${COLD_DIR}: ${prepared.stderr.toString()}`,
-    )
+  const probe =
+    prepared.exitCode === 0
+      ? await route96Sub.exec(
+          [
+            'sh',
+            '-ec',
+            `test -r ${COLD_DIR}
+probe=$(mktemp ${COLD_DIR}/.route96-write-check-XXXXXXXXXX)
+rm -- "$probe"`,
+          ],
+          { user: `${ROUTE96_UID}:${ROUTE96_UID}` },
+        )
+      : prepared
+  if (probe.exitCode !== 0) {
+    console.error(`route96: cannot prepare ${COLD_DIR}: ${probe.stderr}`)
     return {
       kind: 'unavailable',
       message: i18n('Moved media is offline: ${name} is not writable', {
@@ -92,7 +141,7 @@ export async function openColdStorage(
       }),
     }
   }
-  return { kind: 'ready', name, returning: selection.returning }
+  return { kind: 'ready', name, selection }
 }
 
 /**
@@ -128,8 +177,10 @@ async function countRemaining(
   route96Sub: SubContainer,
   dbSub: SubContainer,
   dbPassword: string,
+  signal: AbortSignal,
 ): Promise<number | null> {
   const listed = await route96Sub.exec(listColdOnlyCommand, {
+    abort: signal,
     timeout: 300_000,
   })
   if (listed.exitCode !== 0) return null
@@ -148,9 +199,9 @@ async function countRemaining(
       '-B',
       DB_NAME,
       '-e',
-      'SELECT LOWER(HEX(id)) FROM uploads',
+      'SELECT LOWER(HEX(id)) FROM uploads WHERE banned = FALSE',
     ],
-    { env: { MYSQL_PWD: dbPassword }, timeout: 300_000 },
+    { abort: signal, env: { MYSQL_PWD: dbPassword }, timeout: 300_000 },
   )
   if (known.exitCode !== 0) return null
   const ids = new Set(known.stdout.toString().split('\n'))
@@ -163,12 +214,13 @@ export async function coldStorageHealth(
   route96Sub: SubContainer,
   dbSub: SubContainer,
   dbPassword: string,
+  signal: AbortSignal,
 ) {
   if (cold.kind === 'unavailable')
     return { result: 'failure' as const, message: cold.message }
 
-  const { name } = cold
-  if (!cold.returning)
+  const { name, selection } = cold
+  if (!selection.returning)
     return {
       result: 'success' as const,
       message: i18n('Older media is kept on ${name}', {
@@ -176,7 +228,8 @@ export async function coldStorageHealth(
       }),
     }
 
-  const remaining = await countRemaining(route96Sub, dbSub, dbPassword)
+  const remaining = await countRemaining(route96Sub, dbSub, dbPassword, signal)
+  signal.throwIfAborted()
   if (remaining === null)
     return {
       result: 'failure' as const,
@@ -184,8 +237,20 @@ export async function coldStorageHealth(
         name,
       }),
     }
-  // Re-runs main without the volume.
-  if (remaining === 0) await storeJson.merge(effects, { coldStorage: null })
+  if (remaining === 0)
+    await storeJson.update(
+      effects,
+      (store) => {
+        if (
+          signal.aborted ||
+          !store?.coldStorage?.returning ||
+          store.coldStorage.volumeId !== selection.volumeId
+        )
+          return null
+        return { ...store, coldStorage: null }
+      },
+      { allowWriteAfterConst: true },
+    )
   return {
     result: 'loading' as const,
     message: i18n('Moving back from ${name}: ${count} files left', {

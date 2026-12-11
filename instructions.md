@@ -42,11 +42,12 @@ route96 can move older media to a StartOS shared volume, such as a folder on an 
 1. In StartOS, create the shared volume and grant route96 read and write access to it.
 2. Run **Shared Volume Storage** and choose the volume.
 
-Files older than 7 days with fewer than 50 downloads then move there by themselves, and move back if they become popular. New uploads always start on your server's own drive.
+Files older than 7 days that have served fewer than 50 full downloads' worth of data move there by themselves. They move back if they become popular. New uploads always start on your server's own drive. Let route96 manage the files in its `route96` folder; don't edit them directly.
 
-- **Back the volume up too.** Media on it is not part of route96's backup. After restoring the volume, grant route96 access to the restored copy and choose it again.
-- **If the drive is unplugged**, uploads and everything on your server keep working. The media on the drive can't be loaded until it is back.
-- **To stop using it**, run the action again and choose **Off: keep all media on this server**. Leave the drive connected until **Shared Volume Storage** disappears from the health checks: route96 is moving the files back, and needs enough free space for them.
+- **Stop route96 before backing up both the service and its shared volume.** Keep it stopped until both backups finish. Otherwise a file can move between the two backups and end up in neither.
+- **After restoring a volume**, grant route96 access to the restored copy. If the old volume is still selected, choose **Off: leave the moved media on the volume** first, then select the restored copy.
+- **If the drive is unplugged**, uploads and media stored on the server keep working. The media on the drive can't be loaded until it is back. If the folder stopped accepting writes, restart route96 after fixing the folder's permissions or making space.
+- **To stop using the volume**, run the action again and choose **Off: keep all media on this server**. Leave the drive connected until **Shared Volume Storage** disappears from the health checks. Moving the files back needs enough free space on your server. To switch volumes without moving the files back, explicitly choose **Off: leave the moved media on the volume**. Links to those files stop working until you select their volume again.
 
 ### Mirroring and your home IP
 

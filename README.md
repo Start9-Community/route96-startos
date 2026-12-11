@@ -62,11 +62,11 @@ MariaDB listens on `127.0.0.1:3306` inside the package only. route96 connects as
 
 ### Shared volume storage
 
-With a volume chosen in the `shared-storage` action, the package sets route96's own `cold_storage_dir` to `/mnt/shared-volume/route96`. route96 then moves blobs older than 7 days with fewer than 50 downloads there, and back to `main` once they reach 50; these are upstream's defaults. Each move is a copy that is checked against the blob's hash before the source is deleted. New uploads always go to `main`.
+With a volume chosen in the `shared-storage` action, the package sets route96's own `cold_storage_dir` to `/mnt/shared-volume/route96`. route96 moves blobs older than 7 days that have served fewer than 50 full-download equivalents there, and moves them back to `main` once they reach 50. route96 verifies new copies by hash before deleting their source but assumes an existing destination already has the correct content. Only route96 should write to the `route96` folder. New uploads always go to `main`.
 
-- **Volume unavailable** (drive unplugged, share offline, grant revoked or read-only, folder not writable): `cold_storage_dir` is left out and route96 runs on `main` alone. Uploads and the blobs on `main` keep working; blobs on the volume answer `404` until it is back. Their database rows are kept. StartOS reports the change and the service restarts with the tier again.
+- **Volume unavailable** (drive unplugged, share offline, grant revoked or read-only, folder not writable): `cold_storage_dir` is left out and route96 runs on `main` alone. Uploads and the blobs on `main` keep working; downloads of blobs on the volume answer `404` until it is back. Their database rows and the volume selection are kept. The service restarts when StartOS reports a change to the volume. Restart route96 after freeing space or correcting folder permissions on a volume that stayed mounted.
 - **Turning it off** writes `cold_storage_min_downloads: 0` with the directory still set, so route96 moves everything back while it keeps serving. The `shared-volume` health check counts down; at zero the package drops the volume.
-- **Leaving the media on the volume** drops the volume at once. Links to those blobs stop working. Choosing the same volume again brings them back.
+- **Leaving the media on the volume** drops it at once without moving any more files. Links to the remaining blobs stop working until the volume holding them is selected again. Selecting a different volume requires explicitly leaving the media behind or finishing the move back, even if the old grant was revoked.
 
 ## File Models
 
@@ -113,7 +113,7 @@ Each action writes `store.json` and restarts the service, which takes a few seco
 | `set-whitelist`   | Granting or revoking upload rights. An empty list blocks all uploads.                                                            | `whitelist`. Entries are validated, including the npub checksum, and deduplicated            |
 | `set-public-url`  | After adding or changing the domain clients use; blob links carry the wrong host otherwise.                                      | `publicUrl`                                                                                  |
 | `server-settings` | Changing the per-file size limit, or advertising a URL that is not one of the interface's addresses (an external reverse proxy). | `maxUploadMib`, `customPublicUrl`. A custom URL overrides `set-public-url` until cleared     |
-| `shared-storage`  | Moving older media to a shared volume, or back. Needs a read/write grant in StartOS first.                                       | `coldStorage`. Switching to another volume is refused until the current one is off and empty |
+| `shared-storage`  | Moving older media to a shared volume, or back. Needs a read/write grant in StartOS first.                                       | `coldStorage`. To switch volumes, move media back or explicitly leave it behind              |
 
 The public URL only affects links in new upload responses; links already published keep the host they were issued with. Whitelisted pubkeys may upload, mirror (`PUT /mirror`) and delete their own blobs.
 
@@ -143,7 +143,9 @@ The datadir is copied as files, not dumped. StartOS stops the service before bac
 
 A restored instance needs nothing re-entered, unless it used a shared volume. Backups are as large as the media on `main`.
 
-**Blobs on a shared volume are not in this backup.** StartOS backs shared volumes up as items of their own. A restored volume has a new id and no grants: grant route96 access to it, then choose it in `shared-storage`.
+**Blobs on a shared volume are not in this backup.** Back up both route96 and the shared volume with route96 stopped until both backups finish. StartOS backs them up separately and can resume route96 before capturing the shared volume. A blob moved between captures can be absent from both backups.
+
+A restored volume has a new ID and no grants. Grant route96 access to the restored volume. If `shared-storage` still points to the old volume, choose **Off: leave the moved media on the volume** to clear that selection, then choose the restored volume.
 
 ## Limitations and Differences
 

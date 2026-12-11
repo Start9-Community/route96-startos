@@ -101,7 +101,7 @@ export const main = sdk.setupMain(async ({ effects }) => {
     whitelist: whitelist.length ? whitelist : [NOBODY_SENTINEL],
     ...(cold.kind === 'ready' ? { cold_storage_dir: COLD_DIR } : {}),
     // Zero downloads needed: route96 moves every blob back to storage_dir.
-    ...(cold.kind === 'ready' && cold.returning
+    ...(cold.kind === 'ready' && cold.selection.returning
       ? { cold_storage_min_downloads: 0 }
       : {}),
   })
@@ -176,13 +176,14 @@ export const main = sdk.setupMain(async ({ effects }) => {
               display: i18n('Shared Volume Storage'),
               gracePeriod: 0,
               trigger: sdk.trigger.cooldownTrigger(10_000),
-              fn: () =>
+              fn: (signal) =>
                 coldStorageHealth(
                   effects,
                   cold,
                   route96Sub,
                   dbClientSub,
                   store.dbPassword,
+                  signal,
                 ),
             },
             requires: ['route96'],

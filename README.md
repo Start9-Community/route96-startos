@@ -108,12 +108,12 @@ Install generates the database password, seeds `store.json` with an empty whitel
 
 Each action writes `store.json` and restarts the service, which takes a few seconds and interrupts uploads in progress. All are safe to repeat.
 
-| Action            | Run it when                                                                                                                      | Changes                                                                                      |
-| ----------------- | -------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `set-whitelist`   | Granting or revoking upload rights. An empty list blocks all uploads.                                                            | `whitelist`. Entries are validated, including the npub checksum, and deduplicated            |
-| `set-public-url`  | After adding or changing the domain clients use; blob links carry the wrong host otherwise.                                      | `publicUrl`                                                                                  |
-| `server-settings` | Changing the per-file size limit, or advertising a URL that is not one of the interface's addresses (an external reverse proxy). | `maxUploadMib`, `customPublicUrl`. A custom URL overrides `set-public-url` until cleared     |
-| `shared-storage`  | Moving older media to a shared volume, or back. Needs a read/write grant in StartOS first.                                       | `coldStorage`. To switch volumes, move media back or explicitly leave it behind              |
+| Action            | Run it when                                                                                                                      | Changes                                                                                  |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `set-whitelist`   | Granting or revoking upload rights. An empty list blocks all uploads.                                                            | `whitelist`. Entries are validated, including the npub checksum, and deduplicated        |
+| `set-public-url`  | After adding or changing the domain clients use; blob links carry the wrong host otherwise.                                      | `publicUrl`                                                                              |
+| `server-settings` | Changing the per-file size limit, or advertising a URL that is not one of the interface's addresses (an external reverse proxy). | `maxUploadMib`, `customPublicUrl`. A custom URL overrides `set-public-url` until cleared |
+| `shared-storage`  | Moving older media to a shared volume, or back. Needs a read/write grant in StartOS first.                                       | `coldStorage`. To switch volumes, move media back or explicitly leave it behind          |
 
 The public URL only affects links in new upload responses; links already published keep the host they were issued with. Whitelisted pubkeys may upload, mirror (`PUT /mirror`) and delete their own blobs.
 

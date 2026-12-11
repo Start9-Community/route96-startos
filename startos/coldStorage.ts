@@ -133,7 +133,9 @@ rm -- "$probe"`,
         )
       : prepared
   if (probe.exitCode !== 0) {
-    console.error(`route96: cannot prepare ${COLD_DIR}: ${probe.stderr}`)
+    console.error(
+      `route96: cannot prepare ${COLD_DIR}: ${probe.stderr.toString()}`,
+    )
     return {
       kind: 'unavailable',
       message: i18n('Moved media is offline: ${name} is not writable', {
